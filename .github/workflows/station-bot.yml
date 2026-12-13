@@ -82,6 +82,8 @@ jobs:
       - name: Send station alerts
         if: steps.mode.outputs.run == 'live'
         env:
+          STATION_PICKS_URL: ${{ secrets.STATION_PICKS_URL }}
+          STATION_PUBLISH_SECRET: ${{ secrets.STATION_PUBLISH_SECRET }}
           STATION_SHORTLIST: ${{ inputs.shortlist || 'false' }}
           STATION_TELEGRAM_BOT_TOKEN: ${{ secrets.STATION_TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

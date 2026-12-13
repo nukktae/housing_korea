@@ -6,6 +6,12 @@ This separate bot searches 79 Seoul stations plus Guri as a backup. [stations.js
 
 Create a bot with [BotFather](https://t.me/BotFather), start its chat and add `STATION_TELEGRAM_BOT_TOKEN` to Actions secrets. It shares `TELEGRAM_CHAT_ID` with the original bot. The **Station rental alerts** workflow is scheduled every 20 minutes. Select Preview for a manual check without delivery or state changes. Locally, use `npm run stations:preview` or `npm run stations` after setup.
 
+### Private listing choices
+
+Use ❤️ Save, 🤔 Maybe or 👎 Pass under each new gallery. Open `/favorites`, `/maybe` or `/passed` to review your choices. Pass hides a listing from `/recent`. Tap ↩ Clear to undo a choice. The latest 250 alerts are kept for browsing. Chosen listings retain their own snapshots with a cover photo and link.
+
+Deploy `telegram/` separately on Vercel with private Blob storage. Configure `PICKS_TOKEN` (station bot token), `PICKS_OWNER` (private chat ID), and independent random `TELEGRAM_SECRET` and `PUBLISH_SECRET` values. Register the HTTPS path `/api/telegram` via Telegram setWebhook with `secret_token` set to `TELEGRAM_SECRET`, one connection, and updates for `message` and `callback_query`. Use that same endpoint and the publish secret as GitHub Actions secrets `STATION_PICKS_URL` and `STATION_PUBLISH_SECRET`. Reconfigure both endpoints when a deployment URL changes. When rotating the bot token, update both hosts, redeploy and register the webhook again.
+
 ## Original Seoul-wide bot
 
 Monitors Dabang and Zigbang for Seoul-wide monthly-rent listings matching:

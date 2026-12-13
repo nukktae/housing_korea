@@ -16,6 +16,12 @@
 
 [Station rental alerts](../../actions/workflows/station-bot.yml)는 매시 7분, 27분, 47분에 실행되도록 예약되어 있다. GitHub 사정에 따라 지연될 수 있다. 수동 실행 시 Preview를 선택하면 발송과 기록 없이 확인할 수 있다. 로컬에서는 의존성과 Chromium을 설치한 뒤 `npm run stations:preview`로 확인하거나 `npm run stations`로 한 번 실행한다.
 
+### 매물 저장과 보류
+
+새 사진 묶음 아래의 ❤️ Save, 🤔 Maybe, 👎 Pass 버튼으로 매물을 분류한다. 각각 `/favorites`, `/maybe`, `/passed`에서 확인한다. 👎 Pass를 누르면 `/recent`에서 숨겨지며 ↩ Clear로 취소할 수 있다. 최근 알림은 최대 250건까지 보관한다. 선택한 매물의 요약과 대표 사진 정보, 원본 링크는 별도로 저장한다.
+
+`telegram/`은 Vercel에 별도로 배포하고 비공개 Blob 저장소에 연결한다. `PICKS_TOKEN`은 역세권 봇 토큰, `PICKS_OWNER`는 개인 채팅 ID로 설정한다. `TELEGRAM_SECRET`과 `PUBLISH_SECRET`은 각각 다른 난수로 설정한다. Telegram setWebhook에 HTTPS 주소의 `/api/telegram` 경로를 등록한다. `secret_token`은 `TELEGRAM_SECRET`, 연결 수는 1, 수신 유형은 `message`와 `callback_query`로 지정한다. GitHub Actions의 `STATION_PICKS_URL`과 `STATION_PUBLISH_SECRET`에는 같은 주소와 발행용 비밀값을 등록한다. 배포 주소가 바뀌면 양쪽 주소를 갱신한다. 토큰을 교체하면 양쪽 토큰을 갱신하고 재배포 후 웹훅을 다시 등록한다.
+
 ---
 
 ## 기존 서울 전체 알림 봇

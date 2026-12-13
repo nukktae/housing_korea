@@ -1,3 +1,4 @@
+import { sendPicks } from "./send-picks.js";
 import { sendGallery } from "./photos.js";
 import { fetchBuildingDetails, applyAgePreference } from "./building-age.js";
 import { isShortLease, stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
@@ -661,15 +662,23 @@ async function checkOnce() {
     for (const item of alerts) {
       const caption = formatDigest([item], shortlist || !seen.firstRunCompleted);
       console.log(`[gallery] ${item.id} photos=${item.photos.length} station=${item.station.name} ageRank=${item.ageRank}`);
+      let cover;
       if (dryRun || !item.photos.length) {
         await sendTelegram(caption);
       } else {
         try {
-          await sendGallery({ photos: item.photos, caption, chatId: env.telegramChatId, token: env.telegramToken, wait: sleep });
+          cover = await sendGallery({ photos: item.photos, caption, chatId: env.telegramChatId, token: env.telegramToken, wait: sleep });
         } catch (error) {
           // A broken gallery should not block other stations or replay their albums on the next scan.
           failedAlerts.add(item.id);
           console.warn(`[gallery] deferred ${item.id}: ${error.message}`);
+        }
+      }
+      if (!dryRun && !failedAlerts.has(item.id)) {
+        try {
+          await sendPicks(item, cover, { url: process.env.STATION_PICKS_URL, secret: process.env.STATION_PUBLISH_SECRET });
+        } catch {
+          console.warn(`[picks] Controls unavailable for ${item.id}. The original alert was sent.`);
         }
       }
       if (!dryRun && alerts.length > 1) await sleep(1500);

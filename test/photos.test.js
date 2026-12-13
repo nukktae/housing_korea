@@ -29,17 +29,17 @@ test("uploads each photo with a caption, handles rate limits and supports one im
     if (url.endsWith("/sendPhoto")) {
       assert.equal(body.get("caption"), "test");
       sent.push(await body.get("photo").text());
-      return Response.json({ ok: true, result: { message_id: 1 } });
+      return Response.json({ ok: true, result: { message_id: 1, photo: [{ file_id: "small" }, { file_id: "big" }] } });
     }
     const media = JSON.parse(body.get("media"));
     assert.ok(media[0].caption.startsWith("test"));
     for (const photo of media) sent.push(await body.get(photo.media.slice(9)).text());
-    return Response.json({ ok: true, result: media.map((_, i) => ({ message_id: i + 1 })) });
+    return Response.json({ ok: true, result: media.map((_, i) => ({ message_id: i + 1, photo: [{ file_id: "album-" + sent.length + "-" + i }] })) });
   };
   const photos = Array.from({ length: 11 }, (_, i) => String(i));
   const args = { request, caption: "test", chatId: "123", token: "fixture", wait: async () => {} };
-  await sendGallery({ ...args, photos });
-  await sendGallery({ ...args, photos: ["single"] });
+  assert.equal(await sendGallery({ ...args, photos }), "album-10-0");
+  assert.equal(await sendGallery({ ...args, photos: ["single"] }), "big");
   assert.deepEqual(sent, ["retry", ...photos, "single"]);
 });
 

@@ -1,0 +1,1 @@
+{"name":"housing-telegram-picks","private":true,"type":"module","engines":{"node":"22.x"},"dependencies":{"@vercel/blob":"2.9.0"}}

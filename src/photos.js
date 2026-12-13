@@ -32,6 +32,7 @@ export function photoBatches(photos) {
 
 export async function sendGallery({ photos, caption, chatId, token, request = fetch, wait }) {
   const batches = photoBatches(photos);
+  let cover;
   for (const [index, group] of batches.entries()) {
     if (index) await wait(1500);
     const method = group.length === 1 ? "sendPhoto" : "sendMediaGroup";
@@ -69,8 +70,11 @@ export async function sendGallery({ photos, caption, chatId, token, request = fe
       if (!body.ok || delivered !== group.length) {
         throw new Error(`Telegram ${method} failed: ${body.description || "incomplete photo delivery"}`);
       }
+      const first = Array.isArray(body.result) ? body.result[0] : body.result;
+      cover ||= first?.photo?.at(-1)?.file_id;
       console.log(`[telegram] ${method} confirmed ${delivered} photos`);
       break;
     }
   }
+  return cover;
 }
