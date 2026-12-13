@@ -302,11 +302,24 @@ async function collectZigbangIdsForService(browser, service) {
     if (stationMode) {
       // Zigbang's desktop map no longer uses an iframe. Station pages load the map at the requested station.
       const stations = settings.stations.slice(0, env.zigbangMaxCenters || undefined);
+      let consecutiveFailures = 0;
       for (const station of stations) {
-        await page.goto(`https://www.zigbang.com/home/${service}/subways/${station.id}/items`,
-          { waitUntil: "domcontentloaded", timeout: 60000 });
-        await page.waitForTimeout(3500);
-        await drainPendingSearches();
+        const url = `https://www.zigbang.com/home/${service}/subways/${station.id}/items`;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+            if (!response?.ok()) throw new Error(`HTTP ${response?.status()}`);
+            await page.waitForTimeout(3500);
+            await drainPendingSearches();
+            consecutiveFailures = 0;
+            break;
+          } catch (error) {
+            console.warn(`[zigbang:${service}] ${station.name} attempt ${attempt}: ${error.message}`);
+            if (attempt === 1) await sleep(1500);
+            else consecutiveFailures++;
+          }
+        }
+        if (consecutiveFailures >= 2) break;
       }
       if (!seenSearchUrls.size) throw new Error(`No Zigbang ${service} map searches`);
       return [...ids];

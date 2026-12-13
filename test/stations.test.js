@@ -64,3 +64,14 @@ test("initial suggestions give different neighborhoods a place", () => {
   assert.equal(selected.length, 5);
   assert.ok(selected.includes(other));
 });
+
+test("a provider recovering after the first scan gets a shortlist without suppressing other updates", () => {
+  const seen = { firstRunCompleted: true, ids: ["dabang:1"] };
+  const ads = Array.from({ length: 35 }, (_, i) => rank({ source: "zigbang", id: "zigbang:" + i }));
+  const update = rank({ source: "dabang", id: "dabang:2" });
+  const batch = selectAlerts([...ads, update], seen);
+  assert.equal(batch.length, 6);
+  assert.ok(batch.includes(update));
+  seen.ids.push("zigbang:0");
+  assert.equal(selectAlerts(ads, seen).length, 34);
+});

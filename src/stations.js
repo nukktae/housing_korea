@@ -54,9 +54,12 @@ export function rankListing(listing, settings) {
 export function selectAlerts(ranked, seen) {
   const ids = new Set(seen.ids);
   const fresh = ranked.filter(item => !ids.has(item.id)).sort((a, b) => b.score - a.score);
-  const primary = fresh.filter(item => !item.station.backup);
-  const backup = fresh.filter(item => item.station.backup);
-  if (seen.firstRunCompleted) return [...primary, ...backup];
+  // If one provider was unavailable at startup, its first batch is also a shortlist.
+  const known = new Set(seen.ids.map(id => String(id).split(":")[0]));
+  const updates = fresh.filter(item => known.has(item.source));
+  const initial = fresh.filter(item => !known.has(item.source));
+  const primary = initial.filter(item => !item.station.backup);
+  const backup = initial.filter(item => item.station.backup);
   // Show different neighborhoods before filling any remaining places.
   const stations = new Set();
   const first = [];
@@ -65,7 +68,8 @@ export function selectAlerts(ranked, seen) {
     (stations.has(item.station.id) ? others : first).push(item);
     stations.add(item.station.id);
   }
-  return [...[...first, ...others].slice(0, 5), ...backup.slice(0, 1)];
+  return [...updates, ...[...first, ...others].slice(0, 5), ...backup.slice(0, 1)]
+    .sort((a, b) => Number(!!a.station.backup) - Number(!!b.station.backup));
 }
 
 function escapeHtml(value) {
