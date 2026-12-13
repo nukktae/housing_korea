@@ -1,6 +1,6 @@
 import { sendGallery } from "./photos.js";
 import { fetchBuildingDetails, applyAgePreference } from "./building-age.js";
-import { stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
+import { isShortLease, stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
 import { chromium } from "playwright";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -184,12 +184,19 @@ async function fetchDabangListings() {
     ? settings.stations.map(station => stationBounds(station, settings.radiusMeters))
     : [config.location.bbox];
   const results = [];
-  for (const bbox of boxes) {
-    const [oneRooms, officetels] = await Promise.all([
+  let failures = 0;
+  for (const [index, bbox] of boxes.entries()) {
+    const categories = await Promise.allSettled([
       fetchDabangCategory("one-two", dabangOneRoomFilters(), "원룸", bbox),
       fetchDabangCategory("officetel", dabangOfficetelFilters(), "오피스텔", bbox)
     ]);
-    results.push(...oneRooms, ...officetels);
+    for (const result of categories) {
+      if (result.status === "fulfilled") results.push(...result.value);
+      else if (!stationMode) throw result.reason;
+      else console.warn(`[dabang] ${settings.stations[index].name} category failed: ${result.reason.message}`);
+    }
+    failures = categories.every(result => result.status === "rejected") ? failures + 1 : 0;
+    if (failures >= 3) break;
     if (stationMode) await sleep(400);
   }
   if (stationMode) console.log(`[dabang] fetched listings: ${results.length}`);
@@ -310,9 +317,14 @@ async function collectZigbangIdsForService(browser, service) {
         const url = `https://www.zigbang.com/home/${service}/subways/${station.id}/items`;
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
+            const before = seenSearchUrls.size;
             const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
             if (!response?.ok()) throw new Error(`HTTP ${response?.status()}`);
-            await page.waitForTimeout(3500);
+            // Zigbang typically loads the initial map and then the requested station.
+            // Move on once both searches arrive, retaining the full wait for slower maps.
+            for (let i = 0; i < 14 && seenSearchUrls.size - before < 2; i++) {
+              await page.waitForTimeout(250);
+            }
             await drainPendingSearches();
             consecutiveFailures = 0;
             break;
@@ -596,7 +608,11 @@ async function checkBuildingAges(candidates, seenIds) {
   for (const batch of chunks(candidates, 3)) {
     await Promise.all(batch.map(async item => {
       try {
-        const { date, description, photos } = await fetchBuildingDetails(item, fetchJson);
+        const { date, description, photos, shortLease } = await fetchBuildingDetails(item, fetchJson);
+        if (isShortLease({ title: item.title, description, shortLease })) {
+          seenIds.add(item.id);
+          return;
+        }
         const result = applyAgePreference(item, date, settings, description);
         if (result) eligible.push({ ...result, photos });
         // Don't repeatedly request details of ads already ruled out by age.
@@ -618,20 +634,14 @@ async function checkOnce() {
   const seenIds = new Set(seen.ids);
   const sourceResults = [];
 
-  if (env.dabangEnabled) {
-    try {
-      sourceResults.push(...await fetchDabangListings());
-    } catch (error) {
-      console.error("[dabang] failed:", error.message);
-    }
-  }
-
-  if (env.zigbangEnabled) {
-    try {
-      sourceResults.push(...await fetchZigbangListings());
-    } catch (error) {
-      console.error("[zigbang] failed:", error.message);
-    }
+  const providers = [];
+  if (env.dabangEnabled) providers.push(["dabang", fetchDabangListings]);
+  if (env.zigbangEnabled) providers.push(["zigbang", fetchZigbangListings]);
+  // Scan the independent providers concurrently, preserving deterministic result order.
+  const results = await Promise.allSettled(providers.map(([, scan]) => scan()));
+  for (const [index, result] of results.entries()) {
+    if (result.status === "fulfilled") sourceResults.push(...result.value);
+    else console.error(`[${providers[index][0]}] failed:`, result.reason.message);
   }
 
   const unique = new Map();
@@ -647,17 +657,27 @@ async function checkOnce() {
     const ranked = await checkBuildingAges(candidates, seenIds);
     const alerts = initSeen ? [] : selectAlerts(ranked, shortlist ? { ids: [] } : seen);
     console.log(`[stations] unique=${unique.size} matches=${ranked.length} selected=${alerts.length}`);
+    const failedAlerts = new Set();
     for (const item of alerts) {
       const caption = formatDigest([item], shortlist || !seen.firstRunCompleted);
-      console.log(`[gallery] ${item.id} photos=${item.photos.length}`);
+      console.log(`[gallery] ${item.id} photos=${item.photos.length} station=${item.station.name} ageRank=${item.ageRank}`);
       if (dryRun || !item.photos.length) {
         await sendTelegram(caption);
       } else {
-        await sendGallery({ photos: item.photos, caption, chatId: env.telegramChatId, token: env.telegramToken, wait: sleep });
+        try {
+          await sendGallery({ photos: item.photos, caption, chatId: env.telegramChatId, token: env.telegramToken, wait: sleep });
+        } catch (error) {
+          // A broken gallery should not block other stations or replay their albums on the next scan.
+          failedAlerts.add(item.id);
+          console.warn(`[gallery] deferred ${item.id}: ${error.message}`);
+        }
       }
       if (!dryRun && alerts.length > 1) await sleep(1500);
     }
-    for (const item of ranked) seenIds.add(item.id);
+    if (failedAlerts.size && failedAlerts.size === alerts.length) throw new Error("All galleries failed");
+    for (const item of ranked) {
+      if (!failedAlerts.has(item.id)) seenIds.add(item.id);
+    }
     if (!dryRun && (!seen.firstRunCompleted || seenIds.size !== seen.ids.length)) {
       await saveSeen({ ids: [...seenIds].slice(-10000), firstRunCompleted: true });
     }

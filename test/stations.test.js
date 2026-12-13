@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { nearestStation, rankListing, selectAlerts, formatDigest, stationBounds } from "../src/stations.js";
+import { isShortLease, nearestStation, rankListing, selectAlerts, formatDigest, stationBounds } from "../src/stations.js";
 
 const settings = JSON.parse(fs.readFileSync(new URL("../stations.json", import.meta.url)));
 const at = name => settings.stations.find(station => station.name === name);
@@ -74,4 +74,31 @@ test("a provider recovering after the first scan gets a shortlist without suppre
   assert.ok(batch.includes(update));
   seen.ids.push("zigbang:0");
   assert.equal(selectAlerts(ads, seen).length, 34);
+});
+
+test("station coverage keeps the original commute, expands transfer and Line 8 options and preserves the filters", () => {
+  const stations = settings.stations;
+  assert.equal(new Set(stations.map(s => s.id)).size, stations.length);
+  assert.equal(new Set(stations.map(s => s.name)).size, stations.length);
+  for (const name of ["회기역", "신설동역", "잠실나루역", "망우역", "석촌역", "수유역", "태릉입구역"]) {
+    assert.ok(at(name), name);
+  }
+  assert.equal(at("구리역").backup, true);
+  assert.equal(at("석촌역").jamsilRoute, "8호선");
+  assert.equal(at("망우역").stops, 3);
+  assert.equal(settings.radiusMeters, 700);
+  assert.equal(settings.minimumPyeong, 7);
+  assert.equal(settings.depositMaxManwon, 500);
+  assert.equal(settings.monthlyRentMaxManwon, 80);
+  assert.equal(settings.maxAgeYears, 10);
+  assert.equal(settings.renovationYears, 2);
+  assert.equal(settings.allowUnknownAge, true);
+});
+
+test("filters one-month offers hidden in listing details", () => {
+  for (const description of ["1개월 내 임대차계약조건", "1개월이내 단기 계약입니다", "1-2개월 정도만 거주 가능"]) {
+    assert.equal(isShortLease({ description }), true);
+  }
+  assert.equal(isShortLease({ shortLease: "1개월(이내 협의가능)" }), true);
+  assert.equal(isShortLease({ description: "단기계약 불가, 입주 1개월 이내 가능" }), false);
 });

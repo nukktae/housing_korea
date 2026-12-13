@@ -99,3 +99,10 @@ export function formatDigest(listings, firstRun) {
     ].join("\n");
   })].join("\n\n");
 }
+
+// Some providers omit the short-lease flag from the map, even for one-month ads.
+export function isShortLease({ title, description, shortLease }) {
+  const text = [title, description, shortLease].filter(Boolean).join("\n").replace(/[ \t]/g, "");
+  return /단기(?:전용|계약|임대)(?!불가|안됨)|(?:^|[^0-9])1개월(?:이)?내(?:협의|임대차|계약)|(?:^|[^0-9])1[-~]2개월(?:정도)?만거주/.test(text)
+    || /^1개월\(이내/.test(shortLease || "");
+}

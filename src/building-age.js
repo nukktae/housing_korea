@@ -17,7 +17,7 @@ export async function fetchBuildingDetails(listing, fetchJson) {
     { headers }
   );
   if (!body.room) throw new Error("Missing Dabang listing details");
-  return { date: body.room.building_approval_date_str, description: body.room.memo, photos: galleryUrls(listing.source, body) };
+  return { date: body.room.building_approval_date_str, description: body.room.memo, shortLease: body.room.short_lease_str, photos: galleryUrls(listing.source, body) };
 }
 
 export function parseApprovalDate(raw) {
