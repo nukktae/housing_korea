@@ -3,6 +3,10 @@ name: Station rental alerts
 on:
   workflow_dispatch:
     inputs:
+      shortlist:
+        description: "Send the current shortlist with photos, including previously seen ads"
+        type: boolean
+        default: false
       preview:
         description: "Preview listings without sending or saving"
         type: boolean
@@ -78,6 +82,7 @@ jobs:
       - name: Send station alerts
         if: steps.mode.outputs.run == 'live'
         env:
+          STATION_SHORTLIST: ${{ inputs.shortlist || 'false' }}
           STATION_TELEGRAM_BOT_TOKEN: ${{ secrets.STATION_TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: npm run stations

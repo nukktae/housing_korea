@@ -1,4 +1,5 @@
-import { fetchApprovalDate, applyAgePreference } from "./building-age.js";
+import { sendGallery } from "./photos.js";
+import { fetchBuildingDetails, applyAgePreference } from "./building-age.js";
 import { stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
 import { chromium } from "playwright";
 import fs from "node:fs/promises";
@@ -19,6 +20,7 @@ const args = new Set(process.argv.slice(2));
 const once = args.has("--once");
 const dryRun = args.has("--dry-run");
 const initSeen = args.has("--init-seen");
+const shortlist = stationMode && (dryRun || process.env.STATION_SHORTLIST === "true");
 
 await loadDotEnv(path.join(rootDir, ".env"));
 const config = JSON.parse(await fs.readFile(configPath, "utf8"));
@@ -594,11 +596,11 @@ async function checkBuildingAges(candidates, seenIds) {
   for (const batch of chunks(candidates, 3)) {
     await Promise.all(batch.map(async item => {
       try {
-        const raw = await fetchApprovalDate(item, fetchJson);
-        const result = applyAgePreference(item, raw, settings);
-        if (result) eligible.push(result);
+        const { date, description, photos } = await fetchBuildingDetails(item, fetchJson);
+        const result = applyAgePreference(item, date, settings, description);
+        if (result) eligible.push({ ...result, photos });
         // Don't repeatedly request details of ads already ruled out by age.
-        else if (raw) seenIds.add(item.id);
+        else if (date) seenIds.add(item.id);
       } catch (error) {
         // A network outage is different from a listing without a date. Retry next run.
         failed++;
@@ -640,14 +642,20 @@ async function checkOnce() {
   const matches = [...unique.values()].filter(isMatching);
   if (stationMode) {
     if (!unique.size) throw new Error("No listings received. Check the listing sources.");
-    const candidates = matches.filter(item => dryRun || !seenIds.has(item.id))
+    const candidates = matches.filter(item => shortlist || !seenIds.has(item.id))
       .map(item => rankListing(item, settings)).filter(Boolean);
     const ranked = await checkBuildingAges(candidates, seenIds);
-    const alerts = initSeen ? [] : selectAlerts(ranked, dryRun ? { ids: [] } : seen);
+    const alerts = initSeen ? [] : selectAlerts(ranked, shortlist ? { ids: [] } : seen);
     console.log(`[stations] unique=${unique.size} matches=${ranked.length} selected=${alerts.length}`);
-    for (const batch of chunks(alerts, 6)) {
-      await sendTelegram(formatDigest(batch, !seen.firstRunCompleted));
-      if (!dryRun && alerts.length > 6) await sleep(1200);
+    for (const item of alerts) {
+      const caption = formatDigest([item], shortlist || !seen.firstRunCompleted);
+      console.log(`[gallery] ${item.id} photos=${item.photos.length}`);
+      if (dryRun || !item.photos.length) {
+        await sendTelegram(caption);
+      } else {
+        await sendGallery({ photos: item.photos, caption, chatId: env.telegramChatId, token: env.telegramToken, wait: sleep });
+      }
+      if (!dryRun && alerts.length > 1) await sleep(1500);
     }
     for (const item of ranked) seenIds.add(item.id);
     if (!dryRun && (!seen.firstRunCompleted || seenIds.size !== seen.ids.length)) {
