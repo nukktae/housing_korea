@@ -58,3 +58,12 @@ test("older buildings need explicit recent renovation evidence", () => {
     assert.equal(check("1988.06.02", ad), null, ad);
   }
 });
+
+test("unusual approval dates do not admit old buildings as unknown", () => {
+  assert.equal(parseApprovalDate("2001.0404"), "2001-04-04");
+  assert.equal(check("2001.0404"), null);
+  assert.equal(check("199550816"), null);
+  assert.equal(check("199550816", "최근 올수리").ageRank, 1);
+  assert.equal(check("20174").ageRank, 2);
+  assert.equal(check("미확인").ageRank, 2);
+});

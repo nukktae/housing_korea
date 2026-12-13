@@ -22,7 +22,7 @@ export async function fetchBuildingDetails(listing, fetchJson) {
 
 export function parseApprovalDate(raw) {
   const text = String(raw ?? "").trim();
-  const match = text.match(/^(\d{4})(\d{2})(\d{2})$/)
+  const match = text.match(/^(\d{4})[.\/-]?(\d{2})(\d{2})$/)
     ?? text.match(/^(\d{4})\s*[.년/-]\s*(\d{1,2})\s*[.월/-]\s*(\d{1,2})[일.]?$/);
   if (!match) return null;
   const [, year, month, day] = match.map(Number);
@@ -65,13 +65,14 @@ export function recentRenovation(text, today, years) {
 export function applyAgePreference(listing, raw, settings, description = "", today = koreaDate()) {
   const approved = parseApprovalDate(raw);
   const cutoff = String(Number(today.slice(0, 4)) - settings.maxAgeYears) + today.slice(4);
-  const yearOnly = String(raw ?? "").trim().match(/^(\d{4})년?$/);
+  // A malformed month/day may still contain an unambiguous old year.
+  const yearHint = String(raw ?? "").trim().match(/^((?:19|20)\d{2})(?:년.*|[.\/-].*|\d{0,5})$/)?.[1];
   if (approved && approved >= cutoff && approved <= today) {
     return { ...listing, ageLabel: `사용승인 ${approved}`, ageRank: 0 };
   }
-  if ((approved && approved < cutoff) || (yearOnly && yearOnly[1] < cutoff.slice(0, 4))) {
+  if ((approved && approved < cutoff) || (yearHint && yearHint < cutoff.slice(0, 4))) {
     if (!recentRenovation(`${listing.title}\n${description || ""}`, today, settings.renovationYears)) return null;
-    return { ...listing, ageLabel: `사용승인 ${approved || yearOnly[1]} · 최근 리모델링(광고 기준)`, ageRank: 1 };
+    return { ...listing, ageLabel: `사용승인 ${approved || yearHint} · 최근 리모델링(광고 기준)`, ageRank: 1 };
   }
   if (!settings.allowUnknownAge) return null;
   return { ...listing, ageLabel: "사용승인일 미확인", ageRank: 2 };
