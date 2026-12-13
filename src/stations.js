@@ -51,9 +51,15 @@ export function rankListing(listing, settings) {
   return { ...listing, station, total, commute, verifyArea, score: access + space + value };
 }
 
+export function compareListings(a, b) {
+  return Number(!!a.station.backup) - Number(!!b.station.backup)
+    || (a.ageRank ?? 0) - (b.ageRank ?? 0)
+    || b.score - a.score;
+}
+
 export function selectAlerts(ranked, seen) {
   const ids = new Set(seen.ids);
-  const fresh = ranked.filter(item => !ids.has(item.id)).sort((a, b) => b.score - a.score);
+  const fresh = ranked.filter(item => !ids.has(item.id)).sort(compareListings);
   // If one provider was unavailable at startup, its first batch is also a shortlist.
   const known = new Set(seen.ids.map(id => String(id).split(":")[0]));
   const updates = fresh.filter(item => known.has(item.source));
@@ -69,7 +75,7 @@ export function selectAlerts(ranked, seen) {
     stations.add(item.station.id);
   }
   return [...updates, ...[...first, ...others].slice(0, 5), ...backup.slice(0, 1)]
-    .sort((a, b) => Number(!!a.station.backup) - Number(!!b.station.backup));
+    .sort(compareListings);
 }
 
 function escapeHtml(value) {
@@ -87,7 +93,7 @@ export function formatDigest(listings, firstRun) {
       : `관리비 ${maintenance}만 · 월 ${Number(total.toFixed(2))}만`;
     return [
       `<b>${station.backup ? "[후보] " : ""}${escapeHtml(station.name)} 직선 약 ${Math.round(station.meters / 10) * 10}m · ${pyeong}평${item.verifyArea ? " (면적 확인 필요)" : ""}</b>`,
-      escapeHtml(transit),
+      escapeHtml([transit, item.ageLabel].filter(Boolean).join(" · ")),
       `보증금 ${deposit}만 / 월세 ${rent}만 · ${cost}`,
       `<a href="${escapeHtml(item.url)}">${item.source === "dabang" ? "다방" : "직방"} · ${escapeHtml(item.title.slice(0, 60))}</a>`
     ].join("\n");

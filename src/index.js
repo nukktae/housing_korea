@@ -1,3 +1,4 @@
+import { fetchApprovalDate, applyAgePreference } from "./building-age.js";
 import { stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
 import { chromium } from "playwright";
 import fs from "node:fs/promises";
@@ -587,6 +588,29 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+async function checkBuildingAges(candidates, seenIds) {
+  const eligible = [];
+  let failed = 0;
+  for (const batch of chunks(candidates, 3)) {
+    await Promise.all(batch.map(async item => {
+      try {
+        const raw = await fetchApprovalDate(item, fetchJson);
+        const result = applyAgePreference(item, raw, settings);
+        if (result) eligible.push(result);
+        // Don't repeatedly request details of ads already ruled out by age.
+        else if (raw) seenIds.add(item.id);
+      } catch (error) {
+        // A network outage is different from a listing without a date. Retry next run.
+        failed++;
+        console.warn(`[${item.id}] building lookup deferred: ${error.message.slice(0, 80)}`);
+      }
+    }));
+  }
+  console.log(`[age] checked=${candidates.length} eligible=${eligible.length} unknown=${eligible.filter(i => i.ageRank === 2).length} deferred=${failed}`);
+  if (failed && failed === candidates.length) throw new Error("All building lookups failed");
+  return eligible;
+}
+
 async function checkOnce() {
   const seen = await loadSeen();
   const seenIds = new Set(seen.ids);
@@ -616,8 +640,10 @@ async function checkOnce() {
   const matches = [...unique.values()].filter(isMatching);
   if (stationMode) {
     if (!unique.size) throw new Error("No listings received. Check the listing sources.");
-    const ranked = matches.map(item => rankListing(item, settings)).filter(Boolean);
-    const alerts = initSeen ? [] : selectAlerts(ranked, seen);
+    const candidates = matches.filter(item => dryRun || !seenIds.has(item.id))
+      .map(item => rankListing(item, settings)).filter(Boolean);
+    const ranked = await checkBuildingAges(candidates, seenIds);
+    const alerts = initSeen ? [] : selectAlerts(ranked, dryRun ? { ids: [] } : seen);
     console.log(`[stations] unique=${unique.size} matches=${ranked.length} selected=${alerts.length}`);
     for (const batch of chunks(alerts, 6)) {
       await sendTelegram(formatDigest(batch, !seen.firstRunCompleted));
