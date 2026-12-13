@@ -29,15 +29,36 @@ jobs:
           TOKEN: ${{ secrets.STATION_TELEGRAM_BOT_TOKEN }}
           CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
           PREVIEW: ${{ inputs.preview }}
+        shell: python
         run: |
-          if [[ "$PREVIEW" == true ]]; then
-            echo "run=preview" >> "$GITHUB_OUTPUT"
-          elif [[ -n "$TOKEN" && -n "$CHAT" ]]; then
-            echo "run=live" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Waiting for STATION_TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID."
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
-          fi
+          import json, os, urllib.error, urllib.request
+
+          token = os.environ["TOKEN"]
+          chat = os.environ["CHAT"]
+          mode = ""
+          if os.environ["PREVIEW"] == "true":
+              mode = "preview"
+          elif not token or not chat:
+              print("::notice::Waiting for STATION_TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.")
+          else:
+              request = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/getChat",
+                  data=json.dumps({"chat_id": chat}).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      if json.load(response)["ok"]:
+                          mode = "live"
+              except urllib.error.HTTPError as error:
+                  if error.code == 400 and "chat not found" in json.load(error).get("description", ""):
+                      print("::notice::Start the station bot in Telegram using the configured chat.")
+                  else:
+                      raise SystemExit(f"Telegram getChat failed (HTTP {error.code})") from None
+          if not mode and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              raise SystemExit("Telegram is not connected yet. Use Preview to check listings.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"run={mode}", file=output)
       - uses: actions/checkout@v6
         if: steps.mode.outputs.run
       - uses: actions/setup-node@v6
