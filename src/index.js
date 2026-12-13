@@ -1,3 +1,4 @@
+import { stationBounds, nearestStation, rankListing, selectAlerts, formatDigest } from "./stations.js";
 import { chromium } from "playwright";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -6,10 +7,12 @@ import { openDb, upsertListings } from "./db.js";
 
 const rootDir = path.resolve(new URL(".", import.meta.url).pathname, "..");
 const dataDir = path.join(rootDir, "data");
-const seenPath = path.join(dataDir, "seen.json");
+const stationMode = process.argv.includes("--stations");
+const settings = stationMode ? JSON.parse(await fs.readFile(path.join(rootDir, "stations.json"), "utf8")) : null;
+const seenPath = path.join(dataDir, stationMode ? "stations-seen.json" : "seen.json");
 const dbPath = path.join(dataDir, "listings.db");
 const configPath = path.join(rootDir, "config.json");
-const db = openDb(dbPath);
+const db = stationMode ? null : openDb(dbPath);
 
 const args = new Set(process.argv.slice(2));
 const once = args.has("--once");
@@ -19,8 +22,13 @@ const initSeen = args.has("--init-seen");
 await loadDotEnv(path.join(rootDir, ".env"));
 const config = JSON.parse(await fs.readFile(configPath, "utf8"));
 
+if (stationMode) {
+  const { depositMaxManwon, monthlyRentMaxManwon, minimumPyeong } = settings;
+  Object.assign(config.filters, { depositMaxManwon, monthlyRentMaxManwon, minimumPyeong });
+}
+
 const env = {
-  telegramToken: process.env.TELEGRAM_BOT_TOKEN,
+  telegramToken: stationMode ? process.env.STATION_TELEGRAM_BOT_TOKEN : process.env.TELEGRAM_BOT_TOKEN,
   telegramChatId: process.env.TELEGRAM_CHAT_ID,
   intervalMinutes: Number(process.env.CHECK_INTERVAL_MINUTES || 20),
   headless: (process.env.HEADLESS || "true").toLowerCase() !== "false",
@@ -34,7 +42,7 @@ const env = {
 };
 
 if (!dryRun && !initSeen && (!env.telegramToken || !env.telegramChatId)) {
-  throw new Error("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env, or run with --dry-run.");
+  throw new Error(`Set ${stationMode ? "STATION_TELEGRAM_BOT_TOKEN" : "TELEGRAM_BOT_TOKEN"} and TELEGRAM_CHAT_ID, or run with --dry-run.`);
 }
 
 async function loadDotEnv(filePath) {
@@ -72,7 +80,7 @@ async function fetchJson(url, options = {}) {
     return body;
   } catch (error) {
     if (error.name === "AbortError") {
-      throw new Error(`Timed out after ${env.fetchTimeoutMs}ms: ${url}`);
+      throw new Error(`Timed out after ${env.fetchTimeoutMs}ms: ${new URL(url).hostname}`);
     }
     throw error;
   } finally {
@@ -142,18 +150,19 @@ function dabangOfficetelFilters() {
   };
 }
 
-async function fetchDabangCategory(category, filters, typeLabel) {
+async function fetchDabangCategory(category, filters, typeLabel, bbox) {
   const listings = [];
   const referer = `https://www.dabangapp.com/map/${category}`;
   for (let page = 1; page <= env.dabangMaxPages; page += 1) {
     const url = `https://www.dabangapp.com/api/v5/room-list/category/${category}/bbox?${buildQuery({
       filters,
-      bbox: config.location.bbox,
+      bbox,
       zoom: 11,
       useMap: "naver",
       page
     })}`;
     const body = await fetchJson(url, { headers: dabangHeaders(referer) });
+    if (stationMode && !Array.isArray(body.result?.roomList)) throw new Error("Missing Dabang room list");
     const result = body.result || {};
     const roomList = result.roomList || [];
     for (const item of roomList) {
@@ -168,11 +177,20 @@ async function fetchDabangCategory(category, filters, typeLabel) {
 }
 
 async function fetchDabangListings() {
-  const [oneRooms, officetels] = await Promise.all([
-    fetchDabangCategory("one-two", dabangOneRoomFilters(), "원룸"),
-    fetchDabangCategory("officetel", dabangOfficetelFilters(), "오피스텔")
-  ]);
-  return [...oneRooms, ...officetels];
+  const boxes = stationMode
+    ? settings.stations.map(station => stationBounds(station, settings.radiusMeters))
+    : [config.location.bbox];
+  const results = [];
+  for (const bbox of boxes) {
+    const [oneRooms, officetels] = await Promise.all([
+      fetchDabangCategory("one-two", dabangOneRoomFilters(), "원룸", bbox),
+      fetchDabangCategory("officetel", dabangOfficetelFilters(), "오피스텔", bbox)
+    ]);
+    results.push(...oneRooms, ...officetels);
+    if (stationMode) await sleep(400);
+  }
+  if (stationMode) console.log(`[dabang] fetched listings: ${results.length}`);
+  return results;
 }
 
 function normalizeDabang(item, category, typeLabel) {
@@ -181,6 +199,7 @@ function normalizeDabang(item, category, typeLabel) {
   const pyeong = parseDabangPyeong(item.roomDesc);
   return {
     source: "dabang",
+    salesType: item.priceTypeName,
     id: `dabang:${item.id}`,
     rawId: item.id,
     listingNo: item.seq || null,
@@ -220,6 +239,7 @@ function buildDabangRoomUrl(category, item) {
 
 function parseDabangPrice(priceTitle = "") {
   const parts = String(priceTitle).replaceAll(",", "").split("/");
+  if (stationMode && (parts.length !== 2 || parts.some(part => !part.trim()))) return [null, null];
   return [Number(parts[0] || 0), Number(parts[1] || 0)];
 }
 
@@ -279,6 +299,18 @@ async function collectZigbangIdsForService(browser, service) {
   }
 
   try {
+    if (stationMode) {
+      // Zigbang's desktop map no longer uses an iframe. Station pages load the map at the requested station.
+      const stations = settings.stations.slice(0, env.zigbangMaxCenters || undefined);
+      for (const station of stations) {
+        await page.goto(`https://www.zigbang.com/home/${service}/subways/${station.id}/items`,
+          { waitUntil: "domcontentloaded", timeout: 60000 });
+        await page.waitForTimeout(3500);
+        await drainPendingSearches();
+      }
+      if (!seenSearchUrls.size) throw new Error(`No Zigbang ${service} map searches`);
+      return [...ids];
+    }
     const homeUrl = service === "officetel"
       ? "https://www.zigbang.com/home/officetel/map"
       : "https://www.zigbang.com/home/oneroom/map";
@@ -325,6 +357,7 @@ async function fetchZigbangItemIds(url, service) {
   });
   const ids = [];
   for (const item of body.items || []) {
+    if (stationMode && !nearestStation(item, settings)) continue;
     const id = item.id ?? item.item_id;
     if (!id) continue;
     const numericId = Number(id);
@@ -376,6 +409,9 @@ async function fetchZigbangListings() {
     console.log(`[zigbang] collected ids: oneroom=${oneRoomIds.length} officetel=${officetelIds.length} total=${new Set([...oneRoomIds, ...officetelIds]).size}`);
     const details = await fetchZigbangDetails([...oneRoomIds, ...officetelIds]);
     console.log(`[zigbang] fetched details: ${details.length}`);
+    if (stationMode && !details.length && (oneRoomIds.length || officetelIds.length)) {
+      throw new Error("No Zigbang details received");
+    }
     return details.map(normalizeZigbang);
   } finally {
     await browser.close();
@@ -399,16 +435,18 @@ function normalizeZigbang(item) {
   ].filter(Boolean).join(" ");
   return {
     source: "zigbang",
+    salesType: item.sales_type,
     id: `zigbang:${item.item_id}`,
     rawId: item.item_id,
     listingNo: item.item_id,
     type: service,
     title: item.title || "(no title)",
     text,
-    deposit: Number(item.deposit || 0),
+    deposit: stationMode && !String(item.deposit ?? "").trim() ? null : Number(item.deposit || 0),
     rent: Number(item.rent || 0),
     pyeong,
-    maintenance: item.manage_cost ? Math.round(Number(item.manage_cost) / 10000) : null,
+    maintenance: stationMode ? (item.manage_cost == null || item.manage_cost === "" ? null : Number(item.manage_cost) / 10000)
+      : item.manage_cost ? Math.round(Number(item.manage_cost) / 10000) : null,
     floorText: item.floor_string || String(item.floor || ""),
     address: item.address1 || item.addressOrigin?.fullText || item.address || "",
     lat: item.location?.lat ?? item.random_location?.lat ?? null,
@@ -423,6 +461,10 @@ function normalizeZigbang(item) {
 
 function isMatching(listing) {
   const f = config.filters;
+  if (stationMode) {
+    return f.roomTypes.some(type => listing.type.includes(type))
+      && !f.excludedFloors.some(word => listing.floorText.includes(word) || listing.text.includes(word));
+  }
   if (!isInsideConfiguredArea(listing)) return false;
   if (listing.source === "dabang" && !isDabangSeoulRegion(listing.regionCode)) return false;
   if (listing.source === "zigbang" && listing.address && !listing.address.includes("서울")) return false;
@@ -489,23 +531,23 @@ async function saveSeen(state) {
   await fs.writeFile(seenPath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-async function sendTelegram(listing) {
-  const message = formatListing(listing);
+async function sendTelegram(message) {
   if (dryRun || initSeen) {
     console.log(message);
     console.log("---");
     return;
   }
-  await fetchJson(`https://api.telegram.org/bot${env.telegramToken}/sendMessage`, {
+  const response = await fetchJson(`https://api.telegram.org/bot${env.telegramToken}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       chat_id: env.telegramChatId,
       text: message,
       parse_mode: "HTML",
-      disable_web_page_preview: config.telegram.disableWebPreview
+      disable_web_page_preview: stationMode || config.telegram.disableWebPreview
     })
   });
+  if (!response.ok) throw new Error("Telegram did not confirm delivery");
 }
 
 function formatListing(listing) {
@@ -559,6 +601,21 @@ async function checkOnce() {
   }
 
   const matches = [...unique.values()].filter(isMatching);
+  if (stationMode) {
+    if (!unique.size) throw new Error("No listings received. Check the listing sources.");
+    const ranked = matches.map(item => rankListing(item, settings)).filter(Boolean);
+    const alerts = initSeen ? [] : selectAlerts(ranked, seen);
+    console.log(`[stations] unique=${unique.size} matches=${ranked.length} selected=${alerts.length}`);
+    for (const batch of chunks(alerts, 6)) {
+      await sendTelegram(formatDigest(batch, !seen.firstRunCompleted));
+      if (!dryRun && alerts.length > 6) await sleep(1200);
+    }
+    for (const item of ranked) seenIds.add(item.id);
+    if (!dryRun && (!seen.firstRunCompleted || seenIds.size !== seen.ids.length)) {
+      await saveSeen({ ids: [...seenIds].slice(-10000), firstRunCompleted: true });
+    }
+    return;
+  }
   if (matches.length) upsertListings(db, matches);
   const newMatches = matches.filter((listing) => !seenIds.has(listing.id));
   const shouldAlert = seen.firstRunCompleted || env.sendExistingOnFirstRun || initSeen || dryRun;
@@ -567,7 +624,7 @@ async function checkOnce() {
   console.log(`[${new Date().toISOString()}] scanned=${sourceResults.length} unique=${unique.size} matches=${matches.length} new=${newMatches.length} sending=${toSend.length}`);
 
   for (const listing of toSend) {
-    await sendTelegram(listing);
+    await sendTelegram(formatListing(listing));
     await sleep(250);
   }
 

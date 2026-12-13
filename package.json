@@ -8,7 +8,10 @@
     "once": "node src/index.js --once",
     "dry-run": "node src/index.js --once --dry-run",
     "init-seen": "node src/index.js --once --init-seen",
-    "web": "node web/server.js"
+    "web": "node web/server.js",
+    "stations": "node src/index.js --stations --once",
+    "stations:preview": "node src/index.js --stations --once --dry-run",
+    "test": "node --test"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",

@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { nearestStation, rankListing, selectAlerts, formatDigest, stationBounds } from "../src/stations.js";
+
+const settings = JSON.parse(fs.readFileSync(new URL("../stations.json", import.meta.url)));
+const at = name => settings.stations.find(station => station.name === name);
+const listing = {
+  id: "one", salesType: "월세", deposit: 500, rent: 80, maintenance: 10, pyeong: 8,
+  floorText: "3층", text: "원룸", title: "A & B <역세권>", url: "https://example.org/?a=1&b=2",
+  lat: at("신설동역").lat, lng: at("신설동역").lng
+};
+const rank = changes => rankListing({ ...listing, ...changes }, settings);
+
+test("inclusive caps, separate maintenance, no lower deposit bound", () => {
+  assert.equal(rank({}).total, 90);
+  assert.ok(rank({ deposit: 0, rent: 70, pyeong: 7 }));
+  for (const invalid of [{ deposit: 501 }, { rent: 81 }, { rent: 0 }, { salesType: "전세" },
+    { deposit: null }, { deposit: NaN }, { rent: NaN }, { pyeong: null }, { pyeong: 6.9 },
+    { floorText: "지하1" }, { text: "반지하" }, { text: "옥탑" }]) assert.equal(rank(invalid), null);
+});
+
+test("distance uses a circle, excludes missing coordinates, and selects the nearest station", () => {
+  const center = at("회기역");
+  const { ne } = stationBounds(center, settings.radiusMeters);
+  const local = { ...settings, stations: [center] };
+  assert.equal(nearestStation(ne, local), null);
+  assert.equal(nearestStation({ lat: null, lng: center.lng }, local), null);
+  assert.ok(nearestStation({ ...center, lat: ne.lat - 0.00001 }, local));
+  assert.equal(nearestStation({ ...center, lat: ne.lat + 0.00001 }, local), null);
+  for (const station of settings.stations) assert.equal(nearestStation(station, settings).name, station.name);
+});
+
+test("ranking values space, price, proximity and transfer options", () => {
+  const base = rank({}).score;
+  assert.ok(rank({ pyeong: 10 }).score > base);
+  assert.ok(rank({ rent: 60 }).score > base);
+  assert.ok(rank({ maintenance: 15 }).score < base);
+  assert.ok(rank({ lat: listing.lat + 0.002 }).score < base);
+  assert.ok(rank(at("외대앞역")).score < base);
+  assert.ok(rank(at("군자역")).score > rank(at("외대앞역")).score);
+  assert.ok(rank({ pyeong: 65 }).score < base);
+  assert.equal(rank({ maintenance: null }).total, null);
+});
+
+test("first digest limits existing inventory and keeps the backup separate, then skips seen IDs", () => {
+  const first = Array.from({ length: 7 }, (_, id) => rank({ id, rent: 70 - id }));
+  const backup = rank({ ...at("구리역"), id: "backup", rent: 25 });
+  const inventory = [backup, ...first];
+  assert.deepEqual(selectAlerts(inventory, { ids: [] }).map(x => x.id), [6,5,4,3,2,"backup"]);
+  assert.deepEqual(selectAlerts(inventory, { ids: first.map(x => x.id), firstRunCompleted: true }), [backup]);
+});
+
+test("HTML digest distinguishes rent, fees, backup and approximate distance", () => {
+  const message = formatDigest([rank({}), rank(at("구리역"))], true);
+  for (const text of ["직선 약", "잠실역까지 303번", "월세 80만", "월 90만", "A &amp; B &lt;역세권&gt;",
+    "a=1&amp;b=2", "[후보] 구리역"]) assert.ok(message.includes(text), text);
+});
+
+test("initial suggestions give different neighborhoods a place", () => {
+  const inventory = Array.from({ length: 6 }, (_, id) => rank({ id }));
+  const other = rank({ ...at("외대앞역"), id: "other", pyeong: 7 });
+  const selected = selectAlerts([...inventory, other], { ids: [] });
+  assert.equal(selected.length, 5);
+  assert.ok(selected.includes(other));
+});

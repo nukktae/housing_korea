@@ -1,0 +1,27 @@
+{
+  "radiusMeters": 700,
+  "depositMaxManwon": 500,
+  "monthlyRentMaxManwon": 80,
+  "minimumPyeong": 7,
+  "commuteStation": "회기역",
+  "directBonus": 5,
+  "stations": [
+    {"name": "회기역", "id": 120, "lat": 37.58976, "lng": 127.058146, "stops": 0, "lines": "1·경의중앙·경춘"},
+    {"name": "신설동역", "id": 7, "lat": 37.576107, "lng": 127.024536, "stops": 3, "lines": "1·2·우이신설", "jamsilRoute": "303번"},
+    {"name": "청량리역", "id": 9, "lat": 37.580166, "lng": 127.044327, "stops": 1, "lines": "1·경의중앙·경춘·수인분당", "jamsilRoute": "3216번"},
+    {"name": "왕십리역", "id": 17, "lat": 37.561172, "lng": 127.03727, "stops": 2, "lines": "2·5·수인분당·경의중앙", "jamsilRoute": "302번"},
+    {"name": "석계역", "id": 123, "lat": 37.614998, "lng": 127.065926, "stops": 3, "lines": "1·6"},
+    {"name": "상봉역", "id": 134, "lat": 37.5966, "lng": 127.084717, "stops": 2, "lines": "7·경춘·경의중앙"},
+    {"name": "동묘앞역", "id": 10, "lat": 37.573246, "lng": 127.016365, "stops": 4, "lines": "1·6"},
+    {"name": "동대문역", "id": 6, "lat": 37.571256, "lng": 127.00908, "stops": 5, "lines": "1·4"},
+    {"name": "외대앞역", "id": 121, "lat": 37.596181, "lng": 127.063632, "stops": 1, "lines": "1"},
+    {"name": "신이문역", "id": 122, "lat": 37.602009, "lng": 127.067245, "stops": 2, "lines": "1"},
+    {"name": "제기동역", "id": 8, "lat": 37.578196, "lng": 127.034867, "stops": 2, "lines": "1"},
+    {"name": "중랑역", "id": 133, "lat": 37.594948, "lng": 127.076152, "stops": 1, "lines": "경의중앙·경춘"},
+    {"name": "군자역", "id": 348, "lat": 37.557163, "lng": 127.079445, "lines": "5·7", "jamsilRoute": "303번"},
+    {"name": "천호역", "id": 351, "lat": 37.538597, "lng": 127.123463, "lines": "5·8", "jamsilRoute": "8호선"},
+    {"name": "답십리역", "id": 346, "lat": 37.566429, "lng": 127.053146, "lines": "5", "jamsilRoute": "303번"},
+    {"name": "장한평역", "id": 347, "lat": 37.561485, "lng": 127.064392, "lines": "5", "jamsilRoute": "303번"},
+    {"name": "구리역", "id": 137, "lat": 37.603771, "lng": 127.143539, "lines": "8·경의중앙", "stops": 5, "backup": true, "jamsilRoute": "8호선"}
+  ]
+}

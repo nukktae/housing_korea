@@ -1,5 +1,13 @@
 # Housing Telegram Bot
 
+## Station alerts
+
+This separate bot uses [stations.json](stations.json). It searches within 700 m of listed stations for monthly studios and officetels of at least 7평, up to 500만원 deposit and 80만원 rent. Fees count toward value but are separate from the rent cap. Map distances are approximate. The first digest covers up to five Seoul listings plus one Guri alternative. Later checks only send new IDs.
+
+Create a bot with [BotFather](https://t.me/BotFather), start its chat and add `STATION_TELEGRAM_BOT_TOKEN` to Actions secrets. It shares `TELEGRAM_CHAT_ID` with the original bot. The **Station rental alerts** workflow is scheduled every 20 minutes. Select Preview for a manual check without delivery or state changes. Locally, use `npm run stations:preview` or `npm run stations` after setup.
+
+## Original Seoul-wide bot
+
 Monitors Dabang and Zigbang for Seoul-wide monthly-rent listings matching:
 
 - Deposit <= 500만원

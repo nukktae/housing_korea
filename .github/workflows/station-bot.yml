@@ -1,0 +1,72 @@
+name: Station rental alerts
+
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: "Preview listings without sending or saving"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "7,27,47 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: station-rental-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check whether Telegram is connected
+        id: mode
+        env:
+          TOKEN: ${{ secrets.STATION_TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PREVIEW: ${{ inputs.preview }}
+        run: |
+          if [[ "$PREVIEW" == true ]]; then
+            echo "run=preview" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$TOKEN" && -n "$CHAT" ]]; then
+            echo "run=live" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Waiting for STATION_TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID."
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
+          fi
+      - uses: actions/checkout@v6
+        if: steps.mode.outputs.run
+      - uses: actions/setup-node@v6
+        if: steps.mode.outputs.run
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install and test
+        if: steps.mode.outputs.run
+        run: |
+          npm ci
+          npm test
+          npx playwright install --with-deps chromium
+      - name: Preview
+        if: steps.mode.outputs.run == 'preview'
+        run: npm run stations:preview
+      - name: Send station alerts
+        if: steps.mode.outputs.run == 'live'
+        env:
+          STATION_TELEGRAM_BOT_TOKEN: ${{ secrets.STATION_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: npm run stations
+      - name: Remember matching listings
+        if: steps.mode.outputs.run == 'live'
+        run: |
+          git add data/stations-seen.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update station alerts seen state"
+          git pull --rebase origin main
+          git push origin HEAD:main
