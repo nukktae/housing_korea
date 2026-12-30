@@ -96,7 +96,7 @@ test("station coverage keeps the original commute, expands transfer and Line 8 o
   assert.equal(settings.minimumPyeong, 7);
   assert.equal(settings.depositMaxManwon, 500);
   assert.equal(settings.monthlyRentMaxManwon, 80);
-  assert.equal(settings.maxAgeYears, 10);
+  assert.equal(settings.maxAgeYears, 20);
   assert.equal(settings.renovationYears, 2);
   assert.equal(settings.allowUnknownAge, true);
 });

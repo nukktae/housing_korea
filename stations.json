@@ -3,7 +3,7 @@
   "depositMaxManwon": 500,
   "monthlyRentMaxManwon": 80,
   "minimumPyeong": 7,
-  "maxAgeYears": 10,
+  "maxAgeYears": 20,
   "renovationYears": 2,
   "allowUnknownAge": true,
   "commuteStation": "회기역",
