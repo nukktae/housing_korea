@@ -10,6 +10,7 @@ const listing = {
   floorText: "3층", text: "원룸", title: "A & B <역세권>", url: "https://example.org/?a=1&b=2",
   lat: at("신설동역").lat, lng: at("신설동역").lng
 };
+const backupStation = { ...at("석촌역"), name: "예비역", id: 9999, lat: 37.7, lng: 127.2, backup: true };
 const rank = changes => rankListing({ ...listing, ...changes }, settings);
 
 test("inclusive caps, separate maintenance, no lower deposit bound", () => {
@@ -45,16 +46,18 @@ test("ranking values space, price, proximity and transfer options", () => {
 
 test("first digest limits existing inventory and keeps the backup separate, then skips seen IDs", () => {
   const first = Array.from({ length: 7 }, (_, id) => rank({ id, rent: 70 - id }));
-  const backup = rank({ ...at("구리역"), id: "backup", rent: 25 });
+  const backup = rankListing({ ...listing, ...backupStation, id: "backup", rent: 25 },
+    { ...settings, stations: [...settings.stations, backupStation] });
   const inventory = [backup, ...first];
   assert.deepEqual(selectAlerts(inventory, { ids: [] }).map(x => x.id), [6,5,4,3,2,"backup"]);
   assert.deepEqual(selectAlerts(inventory, { ids: first.map(x => x.id), firstRunCompleted: true }), [backup]);
 });
 
 test("HTML digest distinguishes rent, fees, backup and approximate distance", () => {
-  const message = formatDigest([rank({}), rank(at("구리역"))], true);
+  const backup = { ...rank({}), station: { ...backupStation, meters: 0 } };
+  const message = formatDigest([rank({}), backup], true);
   for (const text of ["직선 약", "잠실역까지 303번", "월세 80만", "월 90만", "A &amp; B &lt;역세권&gt;",
-    "a=1&amp;b=2", "[후보] 구리역"]) assert.ok(message.includes(text), text);
+    "a=1&amp;b=2", "[후보] 예비역"]) assert.ok(message.includes(text), text);
 });
 
 test("initial suggestions give different neighborhoods a place", () => {
@@ -80,12 +83,15 @@ test("station coverage keeps the original commute, expands transfer and Line 8 o
   const stations = settings.stations;
   assert.equal(new Set(stations.map(s => s.id)).size, stations.length);
   assert.equal(new Set(stations.map(s => s.name)).size, stations.length);
-  for (const name of ["회기역", "신설동역", "잠실나루역", "망우역", "석촌역", "수유역", "태릉입구역"]) {
+  for (const name of ["회기역", "신설동역", "잠실나루역", "석촌역", "태릉입구역",
+    "한양대역", "상왕십리역", "용두역", "성수역", "뚝섬역", "구의역", "자양역", "어린이대공원역", "안암역", "고려대역"]) {
     assert.ok(at(name), name);
   }
-  assert.equal(at("구리역").backup, true);
+  for (const name of ["가산디지털단지역", "구로역", "신도림역", "영등포역", "노원역", "창동역", "수유역", "구리역", "망우역", "장지역", "복정역"]) {
+    assert.equal(at(name), undefined, name);
+  }
   assert.equal(at("석촌역").jamsilRoute, "8호선");
-  assert.equal(at("망우역").stops, 3);
+  assert.equal(at("상봉역").stops, 2);
   assert.equal(settings.radiusMeters, 700);
   assert.equal(settings.minimumPyeong, 7);
   assert.equal(settings.depositMaxManwon, 500);
