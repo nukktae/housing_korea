@@ -84,7 +84,7 @@ test("station coverage keeps the original commute, expands transfer and Line 8 o
   assert.equal(new Set(stations.map(s => s.id)).size, stations.length);
   assert.equal(new Set(stations.map(s => s.name)).size, stations.length);
   for (const name of ["회기역", "신설동역", "잠실나루역", "석촌역", "태릉입구역",
-    "한양대역", "상왕십리역", "용두역", "성수역", "뚝섬역", "구의역", "자양역", "어린이대공원역", "안암역", "고려대역", "혜화역", "성신여대입구역"]) {
+    "한양대역", "상왕십리역", "용두역", "성수역", "뚝섬역", "구의역", "자양역", "어린이대공원역", "안암역", "고려대역", "혜화역", "한성대입구역", "성신여대입구역"]) {
     assert.ok(at(name), name);
   }
   for (const name of ["독산역", "가산디지털단지역", "구로역", "신도림역", "영등포역", "노원역", "창동역", "수유역", "구리역", "망우역", "장지역", "복정역"]) {
